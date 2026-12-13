@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="SmartExport.DataAccess/SmartExport.DataAccess.csproj" />
+  <Project Path="SmartExport.FakeMis/SmartExport.FakeMis.csproj" />
+  <Project Path="SmartExport.IntegrationTests/SmartExport.IntegrationTests.csproj" />
+  <Project Path="SmartExport.UnitTests/SmartExport.UnitTests.csproj" />
+  <Project Path="SmartExport/SmartExport.csproj" />
+</Solution>

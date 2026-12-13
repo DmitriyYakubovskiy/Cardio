@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ClinicalDocument xmlns="urn:hl7-org:v3">
+  <title>Учебная выписка</title>
+  <recordTarget><patientRole><id extension="DEMO-002"/></patientRole></recordTarget>
+  <componentOf><encompassingEncounter><effectiveTime><low value="20261124"/><high value="20261125"/></effectiveTime></encompassingEncounter></componentOf>
+  <component><structuredBody>
+    <component><section>
+      <title>Осмотр кардиолога</title>
+      <effectiveTime value="202611240900"/>
+      <text>
+        <paragraph>Объективный статус: ИМТ: 26,1. Окружность талии: 88 см.</paragraph>
+        <paragraph>Анамнез: Артериальную гипертензию отрицает. ХОБЛ с 2021 года. 18.02.2022 имплантирован постоянный электрокардиостимулятор. Гипотиреоз с 2019 года. Язвенная болезнь двенадцатиперстной кишки в анамнезе. Онкологические заболевания отрицает. 14.03.2020 выполнена коронароангиография. 14.03.2020 выполнено стентирование правой коронарной артерии. 20.06.2023 выполнено аортокоронарное шунтирование.</paragraph>
+      </text>
+    </section></component>
+    <component><section>
+      <title>Общий анализ крови</title>
+      <effectiveTime value="202611240820"/>
+      <text><table>
+        <thead><tr><td>Наименование</td><td>Результат</td><td>Ед.изм.</td><td>Норма</td><td>Дата</td></tr></thead>
+        <tbody>
+          <tr><td>Гемоглобин</td><td>138</td><td>г/л</td><td>120–160</td><td>24.11.2026 08:20</td></tr>
+          <tr><td>Лейкоциты</td><td>6,3</td><td>10⁹/л</td><td>4,0–9,0</td><td>24.11.2026 08:20</td></tr>
+        </tbody>
+      </table></text>
+    </section></component>
+    <component><section>
+      <title>Биохимическое исследование крови</title>
+      <effectiveTime value="202611240825"/>
+      <text><table>
+        <thead><tr><td>Наименование</td><td>Результат</td><td>Ед.изм.</td><td>Норма</td><td>Дата</td></tr></thead>
+        <tbody>
+          <tr><td>Креатинин</td><td>82</td><td>мкмоль/л</td><td>62–115</td><td>24.11.2026 08:25</td></tr>
+          <tr><td>Глюкоза</td><td>5,2</td><td>ммоль/л</td><td>3,9–5,8</td><td>24.11.2026 08:25</td></tr>
+        </tbody>
+      </table></text>
+    </section></component>
+  </structuredBody></component>
+</ClinicalDocument>

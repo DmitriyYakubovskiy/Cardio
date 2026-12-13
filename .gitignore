@@ -1,0 +1,33 @@
+# ---- медицинские данные кардиоцентра и производные от них: не хранить в git ----
+data/
+samples/cda/
+samples/labs/
+samples/gold/
+
+# ---- отдельные проекты ----
+# легаси: результаты прогонов OCR-прототипа
+smart_export_2_0/
+# сервис ручной разметки — свой git-репозиторий
+smart_export_dataset_creator/
+
+# ---- секреты: в git только appsettings.example.json и .env.example ----
+.env
+**/appsettings.Development.json
+
+# ---- сборка, кэши, результаты ----
+bin/
+obj/
+.vs/
+.idea/
+*.user
+TestResults/
+__pycache__/
+*.pyc
+web/storage/
+
+# ---- системное ----
+Thumbs.db
+.DS_Store
+
+# учебный мини-разбор: результат запуска
+learning/mini_cda/result.json

@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/.vs/
+**/*.user
+**/appsettings.Development.json
+**/appsettings.example.json
+.env
+.env.*
+storage/
+SmartExport.IntegrationTests/
+SmartExport.UnitTests/

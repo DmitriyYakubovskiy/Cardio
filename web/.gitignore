@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# секреты: в git только appsettings.example.json и .env.example
+**/appsettings.Development.json
+.env
+
+# оригиналы CDA при локальном запуске
+storage/
+
+# файлы для ручного тестирования (большие, пересоздаются make_files.py)
+manual-tests/files/

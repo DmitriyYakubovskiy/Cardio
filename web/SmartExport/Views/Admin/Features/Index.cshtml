@@ -1,0 +1,32 @@
+@model List<FeatureSuggestion>
+@{
+    ViewData["Title"] = "Словарь признаков";
+}
+<h1 class="h3 mb-4">Словарь признаков</h1>
+
+<div class="app-card">
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-md-6">
+            <input type="search" name="q" value="@ViewData["Query"]" class="form-control" placeholder="Код или название: ИМТ, креатинин, курение…" />
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Найти</button>
+        </div>
+    </form>
+    <p class="text-muted small">Колонки исследования из словарей кардиоцентра: «Таблица анамнез» и «Результаты биохимического анализа крови». Показаны первые 100 совпадений.</p>
+    <table class="table table-sm">
+        <thead>
+        <tr><th>Код</th><th>Описание</th><th>Группа</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var feature in Model)
+        {
+            <tr>
+                <td class="mono">@feature.Code</td>
+                <td>@feature.Name</td>
+                <td>@(feature.Group == "anamnesis" ? "Анамнез" : "Анализы")</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

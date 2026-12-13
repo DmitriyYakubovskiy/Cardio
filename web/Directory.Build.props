@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SmartExport' Or '$(MSBuildProjectName)' == 'SmartExport.DataAccess'">
+    <UserSecretsId>SmartExport-local</UserSecretsId>
+  </PropertyGroup>
+</Project>

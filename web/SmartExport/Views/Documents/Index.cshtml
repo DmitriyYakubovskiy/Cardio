@@ -1,0 +1,164 @@
+@model DocumentsPageModel
+@{
+    ViewData["Title"] = "Документы";
+    var mine = Model.Filters.Mine;
+    var admin = User.IsInRole(Roles.Admin);
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+    <h1 class="h3 mb-0">Документы</h1>
+    @if (!mine)
+    {
+        <a asp-action="Index" asp-route-tab="mine" asp-fragment="upload" class="btn btn-primary">Загрузить документ</a>
+    }
+</div>
+
+@if (admin)
+{
+    <nav class="nav nav-tabs mb-4" aria-label="Разделы документов">
+        <a asp-action="Index" asp-route-tab="all" class="nav-link @(!mine ? "active" : "")"
+           aria-current="@(!mine ? "page" : null)">Все документы</a>
+        <a asp-action="Index" asp-route-tab="mine" class="nav-link @(mine ? "active" : "")"
+           aria-current="@(mine ? "page" : null)">Мои загрузки</a>
+    </nav>
+}
+
+@if (mine)
+{
+    <section class="app-card" id="upload">
+        <h2>Загрузить документ</h2>
+        <form asp-route="CreateDocument" method="post" enctype="multipart/form-data" class="row g-3 align-items-end">
+            <div asp-validation-summary="All" class="text-danger col-12"></div>
+            <div class="col-md-6 col-lg-5">
+                <label for="file" class="form-label">Медицинский документ (.xml, до @Model.MaxFileMegabytes МБ)</label>
+                <input type="file" id="file" name="file" accept=".xml,application/xml,text/xml" class="form-control" required />
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">Загрузить</button>
+            </div>
+        </form>
+    </section>
+}
+
+<section class="app-card">
+    @if (!admin)
+    {
+        <h2>Мои загрузки</h2>
+    }
+    <form asp-action="Index" method="get" class="row g-3 align-items-end mb-3">
+        <input type="hidden" name="tab" value="@Model.Filters.Tab" />
+        <div class="col-md-4">
+            <label for="search" class="form-label">Поиск</label>
+            <input id="search" name="search" type="search" maxlength="200" value="@Model.Filters.Search"
+                   placeholder="Номер, файл, пациент или карта МИС" class="form-control" />
+        </div>
+        <div class="col-md-2">
+            <label for="status" class="form-label">Статус</label>
+            <select id="status" name="status" class="form-select">
+                <option value="">Любой</option>
+                @foreach (var value in Enum.GetValues<ProcessingStatus>())
+                {
+                    <option value="@value" selected="@(Model.Filters.Status == value)">@value.GetDescription()</option>
+                }
+            </select>
+        </div>
+        @if (!mine)
+        {
+            <div class="col-md-2">
+                <label for="source" class="form-label">Источник</label>
+                <select id="source" name="source" class="form-select">
+                    <option value="">Любой</option>
+                    @foreach (var value in Enum.GetValues<CdaSource>())
+                    {
+                        <option value="@value" selected="@(Model.Filters.Source == value)">@value.GetDescription()</option>
+                    }
+                </select>
+            </div>
+        }
+        <div class="col-auto">
+            <button type="submit" class="btn btn-primary">Найти</button>
+            <a asp-action="Index" asp-route-tab="@Model.Filters.Tab" class="btn btn-outline-secondary">Сбросить</a>
+        </div>
+    </form>
+
+    @if (Model.Documents.Count == 0)
+    {
+        <p class="text-muted mb-0">Документы не найдены.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                <tr>
+                    <th scope="col">Документ</th>
+                    <th scope="col">Пациент по карте</th>
+                    <th scope="col">Поступление по карте</th>
+                    @if (!mine)
+                    {
+                        <th scope="col">Источник</th>
+                    }
+                    <th scope="col">Получен</th>
+                    <th scope="col">Статус</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var document in Model.Documents)
+                {
+                    <tr>
+                        <td>
+                            @if (admin)
+                            {
+                                <a asp-route="DocumentDetails"
+                                   asp-all-route-data="@Model.Filters.DocumentRouteValues(document.FileId)">Документ №@document.FileId</a>
+                            }
+                            else
+                            {
+                                <span>Документ №@document.FileId</span>
+                            }
+                            <span class="d-block text-muted small text-break">@document.OriginalName</span>
+                        </td>
+                        <td>@document.PatientRef</td>
+                        <td>@document.AdmissionDate?.ToString("dd.MM.yyyy")</td>
+                        @if (!mine)
+                        {
+                            <td>
+                                @document.Source.GetDescription()
+                                @if (document.MisCardId is { } cardId)
+                                {
+                                    <span class="d-block text-muted small text-break">@cardId</span>
+                                }
+                            </td>
+                        }
+                        <td class="text-nowrap">@document.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                        <td><partial name="_StatusBadge" model="document.Status" /></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+            <span class="text-muted">Найдено документов — @Model.Total</span>
+            @if (Model.Pages > 1)
+            {
+                <nav aria-label="Страницы списка документов">
+                    <ul class="pagination pagination-sm align-items-center mb-0">
+                        @if (Model.Filters.Page > 1)
+                        {
+                            <li class="page-item"><a class="page-link" asp-action="Index"
+                                asp-all-route-data="@Model.Filters.RouteValues(Model.Filters.Page - 1)">Назад</a></li>
+                        }
+                        <li class="page-item"><span class="page-link border-0 text-body" aria-current="page">
+                            @Model.Filters.Page из @Model.Pages
+                        </span></li>
+                        @if (Model.Filters.Page < Model.Pages)
+                        {
+                            <li class="page-item"><a class="page-link" asp-action="Index"
+                                asp-all-route-data="@Model.Filters.RouteValues(Model.Filters.Page + 1)">Вперёд</a></li>
+                        }
+                    </ul>
+                </nav>
+            }
+        </div>
+    }
+</section>

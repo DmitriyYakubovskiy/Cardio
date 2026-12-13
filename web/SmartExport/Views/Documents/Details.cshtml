@@ -1,0 +1,124 @@
+@using SmartExport.DataAccess.Entities.Cards
+@model DocumentDetailsPage
+@{
+    var file = Model.Document.File;
+    var results = Model.Document.Results;
+    var encounter = Model.Document.SelectedEncounter;
+    var routeValues = Model.Filters.RouteValues();
+    ViewData["Title"] = encounter?.Title ?? $"Документ №{file.FileId}";
+
+    static string VisitDate(CdaEncounter visit)
+    {
+        var stamp = visit.EffectiveTime;
+        var time = stamp is { Length: >= 12 } && stamp[..12].All(char.IsDigit)
+            ? " " + stamp[8..10] + ":" + stamp[10..12]
+            : "";
+        return (visit.Date?.ToString("dd.MM.yyyy") ?? "Дата не указана") + time;
+    }
+}
+
+<nav aria-label="Расположение" class="mb-3">
+    <ol class="breadcrumb mb-0">
+        <li class="breadcrumb-item"><a asp-action="Index" asp-all-route-data="@routeValues">Документы</a></li>
+        @if (encounter is not null)
+        {
+            <li class="breadcrumb-item"><a asp-route="DocumentDetails"
+                asp-all-route-data="@Model.Filters.DocumentRouteValues(file.FileId)">Документ №@file.FileId</a></li>
+            <li class="breadcrumb-item active" aria-current="page">@encounter.Title</li>
+        }
+        else
+        {
+            <li class="breadcrumb-item active" aria-current="page">Документ №@file.FileId</li>
+        }
+    </ol>
+</nav>
+
+@if (encounter is not null)
+{
+    <h1 class="h3 mb-2">@encounter.Title</h1>
+    <p class="text-muted">@VisitDate(encounter)</p>
+    @if (results is not null)
+    {
+        @if (results.Anamnesis.Count == 0 && results.Labs.Count == 0)
+        {
+            <p class="text-muted">Для этого приёма данные не извлечены.</p>
+        }
+        else
+        {
+            <partial name="_Results" model="results" />
+        }
+    }
+}
+else
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <h1 class="h3 mb-1">Документ №@file.FileId</h1>
+            <p class="text-muted text-break mb-0">@file.OriginalName</p>
+        </div>
+        <partial name="_StatusBadge" model="file.Status" />
+    </div>
+
+    <section class="app-card">
+        <h2>Сведения о документе</h2>
+        <dl class="row mb-0">
+            <dt class="col-sm-3">Пациент по карте</dt>
+            <dd class="col-sm-9">@(file.PatientRef ?? "—")</dd>
+            <dt class="col-sm-3">Источник</dt>
+            <dd class="col-sm-9">@file.Source.GetDescription()
+                @if (file.MisCardId is { } misCardId)
+                {
+                    <span> · карта @misCardId</span>
+                }
+            </dd>
+            <dt class="col-sm-3">Получен</dt>
+            <dd class="col-sm-9">@file.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+            @if (file.ProcessedAt is { } processedAt)
+            {
+                <dt class="col-sm-3">Обработан</dt>
+                <dd class="col-sm-9">@processedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+            }
+        </dl>
+        @if (file.Status == ProcessingStatus.Failed && !string.IsNullOrWhiteSpace(file.Error))
+        {
+            <p class="text-danger text-break mb-0 mt-2">@file.Error</p>
+        }
+    </section>
+
+    @if (results is null)
+    {
+        @if (file.Status is ProcessingStatus.Queued or ProcessingStatus.Processing)
+        {
+            <p class="text-muted">Результаты появятся после обработки документа.</p>
+        }
+    }
+    else
+    {
+        @if (results.Encounters.Count > 0)
+        {
+            <section class="app-card">
+                <h2>Приёмы</h2>
+                <div class="list-group list-group-flush">
+                    @foreach (var visit in results.Encounters)
+                    {
+                        <a asp-route="DocumentEncounter"
+                           asp-all-route-data="@Model.Filters.DocumentRouteValues(file.FileId, visit.SectionKey)"
+                           class="list-group-item list-group-item-action d-flex flex-wrap justify-content-between gap-2">
+                            <span>@visit.Title</span>
+                            <span class="text-muted">@VisitDate(visit)</span>
+                        </a>
+                    }
+                </div>
+            </section>
+        }
+        @if (results.Anamnesis.Count > 0 || results.Labs.Count > 0)
+        {
+            <h2 class="h4 mt-4 mb-3">Результаты документа</h2>
+            <partial name="_Results" model="results" />
+        }
+        else if (results.Encounters.Count == 0)
+        {
+            <p class="text-muted">При обработке документа данные для просмотра не найдены.</p>
+        }
+    }
+}

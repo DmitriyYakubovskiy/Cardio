@@ -1,0 +1,93 @@
+@model SelectionsPageModel
+@{
+    ViewData["Title"] = "Выборки";
+    var input = Model.Input;
+    var exportRoute = new Dictionary<string, string?>
+    {
+        ["Kind"] = input.Kind,
+        ["From"] = input.From?.ToString("yyyy-MM-dd"),
+        ["To"] = input.To?.ToString("yyyy-MM-dd"),
+    };
+}
+<h1 class="h3 mb-4">Выборки</h1>
+
+<div class="app-card">
+    <form asp-action="Index" method="get" class="row g-3 align-items-end">
+        <div asp-validation-summary="All" class="text-danger col-12"></div>
+        <div class="col-lg-4">
+            <label for="Kind" class="form-label">Что выбрать</label>
+            <select id="Kind" name="Kind" class="form-select">
+                @foreach (var kind in Model.Kinds)
+                {
+                    <option value="@kind.Kind" selected="@(kind.Kind == input.Kind)">@kind.Title</option>
+                }
+            </select>
+        </div>
+        <div class="col-sm-4 col-lg-2">
+            <label for="From" class="form-label">С даты</label>
+            <input type="date" id="From" name="From" value="@input.From?.ToString("yyyy-MM-dd")" class="form-control" />
+        </div>
+        <div class="col-sm-4 col-lg-2">
+            <label for="To" class="form-label">По дату</label>
+            <input type="date" id="To" name="To" value="@input.To?.ToString("yyyy-MM-dd")" class="form-control" />
+        </div>
+        <div class="col-lg-2">
+            <button type="submit" class="btn btn-primary w-100">Показать</button>
+        </div>
+        <div class="col-12 form-text mt-1">
+            Дата — поступления для анамнеза и взятия пробы для анализов. Берётся последняя разобранная версия каждой карты.
+        </div>
+    </form>
+</div>
+
+@if (Model.Table is { } table)
+{
+    var totalRows = table.TotalRowCount ?? table.Rows.Count;
+    <div class="app-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 class="mb-0">@table.Title — @totalRows строк</h2>
+            @if (table.Rows.Count > 0)
+            {
+                <div class="d-flex gap-2">
+                    <a class="btn btn-outline-primary btn-sm" asp-action="Export" asp-all-route-data="exportRoute" asp-route-format="xlsx">Скачать XLSX</a>
+                    <a class="btn btn-outline-primary btn-sm" asp-action="Export" asp-all-route-data="exportRoute" asp-route-format="csv">Скачать CSV</a>
+                </div>
+            }
+        </div>
+
+        @if (table.Rows.Count == 0)
+        {
+            <p class="text-muted mb-0">За выбранный период ничего нет.</p>
+        }
+        else
+        {
+            @if (totalRows > SelectionsPageModel.PreviewRows)
+            {
+                <p class="text-muted small">Показаны первые @SelectionsPageModel.PreviewRows строк — в файле все @totalRows.</p>
+            }
+            <div class="table-scroll">
+                <table class="table table-sm table-striped table-hover">
+                    <thead>
+                    <tr>
+                        @foreach (var column in table.Columns)
+                        {
+                            <th title="@(table.ColumnHints.TryGetValue(column, out var hint) ? hint : "")">@column</th>
+                        }
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var row in table.Rows.Take(SelectionsPageModel.PreviewRows))
+                    {
+                        <tr>
+                            @foreach (var value in row)
+                            {
+                                <td>@value</td>
+                            }
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}

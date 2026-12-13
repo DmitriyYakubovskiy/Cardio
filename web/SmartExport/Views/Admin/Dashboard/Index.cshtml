@@ -1,0 +1,83 @@
+@model QueueSummary
+@{
+    ViewData["Title"] = "Очередь";
+}
+<h1 class="h3 mb-4">Очередь и разбор CDA</h1>
+
+<div class="row g-3 mb-2">
+    @foreach (var status in Enum.GetValues<ProcessingStatus>())
+    {
+        <div class="col-6 col-md-3">
+            <div class="app-card mb-0">
+                <div class="stat">@(Model.Files.TryGetValue(status, out var count) ? count : 0)</div>
+                <div class="stat-label">Версий CDA: @status.GetDescription()</div>
+            </div>
+        </div>
+    }
+</div>
+
+<div class="app-card mt-3">
+    <h2>Задания очереди</h2>
+    <div class="d-flex flex-wrap align-items-center gap-4">
+        @foreach (var state in Enum.GetValues<JobState>())
+        {
+            <div><span class="stat-label">@state.GetDescription():</span> <strong>@(Model.Jobs.TryGetValue(state, out var jobs) ? jobs : 0)</strong></div>
+        }
+        @if (Model.Jobs.TryGetValue(JobState.Dead, out var dead) && dead > 0)
+        {
+            <form asp-action="RetryAll" method="post" class="ms-auto"
+                  onsubmit="return confirm('Вернуть в очередь все задания с отказом (@dead)?');">
+                <button type="submit" class="btn btn-sm btn-warning">Повторить все отказы</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="app-card">
+    <h2>Последние версии CDA (МИС и загрузки)</h2>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead>
+            <tr>
+                <th>№</th>
+                <th>Источник</th>
+                <th>Карта МИС / файл</th>
+                <th>Пациент</th>
+                <th>Поступление</th>
+                <th>Принят</th>
+                <th>Статус</th>
+                <th>Ошибка</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var file in Model.RecentFiles)
+            {
+                <tr>
+                    <td>@file.FileId</td>
+                    <td>@file.Source.GetDescription()</td>
+                    <td class="mono">@(file.MisCardId ?? file.OriginalName)</td>
+                    <td class="mono">@file.PatientRef</td>
+                    <td>@file.AdmissionDate?.ToString("dd.MM.yyyy")</td>
+                    <td>@file.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                    <td><partial name="_StatusBadge" model="file.Status" /></td>
+                    <td class="small text-danger">@file.Error</td>
+                    <td>
+                        @if (file.Status == ProcessingStatus.Done)
+                        {
+                            <a asp-route="DocumentDetails" asp-route-fileId="@file.FileId"
+                               class="btn btn-sm btn-outline-primary">Просмотреть</a>
+                        }
+                        else if (file.Status == ProcessingStatus.Failed)
+                        {
+                            <form asp-action="Retry" asp-route-fileId="@file.FileId" method="post">
+                                <button type="submit" class="btn btn-sm btn-outline-warning">Повторить</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>

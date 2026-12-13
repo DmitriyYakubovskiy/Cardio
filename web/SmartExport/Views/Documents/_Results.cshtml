@@ -1,0 +1,82 @@
+@using SmartExport.DataAccess.Repositories.Results
+@using SmartExport.Services.Selections
+@model CdaFileResults
+
+<section class="app-card">
+    <h2>Анамнез</h2>
+    @if (Model.Anamnesis.Count == 0)
+    {
+        <p class="text-muted mb-0">Сведения анамнеза не найдены.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                <tr>
+                    <th scope="col">Признак</th>
+                    <th scope="col">Значение</th>
+                    <th scope="col">Фрагмент или основание</th>
+                    <th scope="col">Противоречие</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var item in Model.Anamnesis)
+                {
+                    <tr>
+                        <th scope="row">@item.FeatureCode</th>
+                        <td>@item.Value</td>
+                        <td class="text-break">@item.Quote</td>
+                        <td class="text-break">@item.Conflict</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@if (Model.Labs.Count > 0)
+{
+    <h2 class="h4 mb-3">Лабораторные анализы</h2>
+}
+@foreach (var group in Model.Labs.GroupBy(x => new { x.Panel, x.SectionTitle, x.SourceSection, x.SampleTime }))
+{
+    var panelTitle = SelectionService.PanelTitle(group.Key.Panel);
+    <section class="app-card">
+        <h3 class="h5">@panelTitle</h3>
+        @if (!string.IsNullOrWhiteSpace(group.Key.SectionTitle) && group.Key.SectionTitle != panelTitle)
+        {
+            <p class="text-muted small mb-1 text-break">@group.Key.SectionTitle</p>
+        }
+        @if (group.Key.SampleTime is { } sampleTime)
+        {
+            <p class="text-muted small mb-3">Дата анализа: @sampleTime.ToString(sampleTime.TimeOfDay == TimeSpan.Zero ? "dd.MM.yyyy" : "dd.MM.yyyy HH:mm")</p>
+        }
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                <tr>
+                    <th scope="col">Показатель</th>
+                    <th scope="col">Значение</th>
+                    <th scope="col">Единица</th>
+                    <th scope="col">Референсный диапазон</th>
+                    <th scope="col">Отметка</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var item in group)
+                {
+                    <tr>
+                        <th scope="row">@item.Name</th>
+                        <td>@item.Value</td>
+                        <td>@item.Unit</td>
+                        <td>@item.Norm</td>
+                        <td>@item.Flag</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}

@@ -1,0 +1,121 @@
+# Локальный стенд: PostgreSQL + «Умная выгрузка» + фейковая МИС.
+# Запуск из папки web:  docker compose up --build
+# Секреты и интенсивность МИС — в .env (образец .env.example).
+name: smartexport
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: smartexport
+      POSTGRES_USER: smartexport
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задайте POSTGRES_PASSWORD в .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      # только на localhost: для dotnet ef и отладки с хоста
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartexport -d smartexport"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  s3:
+    image: notifuse/selfhost_s3:v1.3
+    environment:
+      S3_BUCKET: ${CDA_S3_BUCKET:-cda}
+      S3_ACCESS_KEY: ${CDA_S3_ACCESS_KEY:?задайте CDA_S3_ACCESS_KEY в .env}
+      S3_SECRET_KEY: ${CDA_S3_SECRET_KEY:?задайте CDA_S3_SECRET_KEY в .env}
+      S3_PUBLIC_PREFIX: ""
+      S3_MAX_FILE_SIZE: 210MB
+    ports:
+      - "127.0.0.1:${CDA_S3_PORT:-19000}:9000"
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  extractor:
+    image: smartexport-extractor:local
+    build:
+      context: .
+      dockerfile: SmartExport.Extractor/Dockerfile
+      additional_contexts:
+        tools: ../tools
+    ports:
+      # Loopback для запуска веба из Visual Studio.
+      - "127.0.0.1:${EXTRACTOR_PORT:-50051}:50051"
+    healthcheck:
+      test: ["CMD", "python", "-m", "grpc_server", "--check"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: SmartExport/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      extractor:
+        condition: service_healthy
+      s3:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      Processing__Address: http://extractor:50051
+      Storage__S3__Endpoint: http://s3:9000
+      Storage__S3__Bucket: ${CDA_S3_BUCKET:-cda}
+      Storage__S3__AccessKey: ${CDA_S3_ACCESS_KEY}
+      Storage__S3__SecretKey: ${CDA_S3_SECRET_KEY}
+      ConnectionStrings__Default: Host=db;Port=5432;Database=smartexport;Username=smartexport;Password=${POSTGRES_PASSWORD}
+      Ingest__ServiceToken: ${INGEST_SERVICE_TOKEN:?задайте INGEST_SERVICE_TOKEN в .env}
+      # стенд разработки: миграции при старте; на сервере их применяет администратор
+      Database__MigrateOnStartup: "true"
+      Seed__Users__0__Email: ${ADMIN_EMAIL}
+      Seed__Users__0__Password: ${ADMIN_PASSWORD}
+      Seed__Users__0__Role: Администратор
+      Seed__Users__0__DisplayName: Администратор
+      Seed__Users__1__Email: ${RESEARCHER_EMAIL}
+      Seed__Users__1__Password: ${RESEARCHER_PASSWORD}
+      Seed__Users__1__Role: Исследователь
+      Seed__Users__1__DisplayName: Исследователь
+    volumes:
+      - keys:/data/keys
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    restart: unless-stopped
+
+  fakemis:
+    build:
+      context: .
+      dockerfile: SmartExport.FakeMis/Dockerfile
+    depends_on:
+      - app
+    environment:
+      DOTNET_ENVIRONMENT: Production
+      FakeMis__ApiUrl: http://app:8080/api/ingest/cda
+      FakeMis__ServiceToken: ${INGEST_SERVICE_TOKEN}
+      # интенсивность: CDA в минуту
+      FakeMis__DocumentsPerMinute: ${FAKE_MIS_DOCUMENTS_PER_MINUTE:-6}
+      FakeMis__UpdateShare: ${FAKE_MIS_UPDATE_SHARE:-0.2}
+      FakeMis__DuplicateShare: ${FAKE_MIS_DUPLICATE_SHARE:-0.05}
+      FakeMis__MaxDocuments: ${FAKE_MIS_MAX_DOCUMENTS:-0}
+      FakeMis__StartDelaySeconds: 15
+    volumes:
+      # синтетический корпус монтируется только на чтение и в образ не попадает
+      - ../samples/cda/corpus:/cda:ro
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  s3data:
+  keys:

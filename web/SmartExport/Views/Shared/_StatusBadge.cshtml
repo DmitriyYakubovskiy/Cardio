@@ -1,0 +1,11 @@
+@model ProcessingStatus
+@{
+    var css = Model switch
+    {
+        ProcessingStatus.Done => "text-bg-success",
+        ProcessingStatus.Failed => "text-bg-danger",
+        ProcessingStatus.Processing => "text-bg-info",
+        _ => "text-bg-secondary",
+    };
+}
+<span class="badge @css">@Model.GetDescription()</span>
