@@ -22,6 +22,9 @@ public interface IIngestJobRepository : IRepository<IngestJob, long>
     /// <summary>Есть ли ещё не взятое задание для этого файла (не ставим второе такое же).</summary>
     Task<bool> HasPendingForFileAsync(int cdaFileId, CancellationToken ct = default);
 
+    /// <summary>Заблокировать задания до конца транзакции удаления и проверить, взял ли их обработчик.</summary>
+    Task<bool> LockAndCheckRunningAsync(int cdaFileId, CancellationToken ct);
+
     Task<Dictionary<JobState, int>> CountByStateAsync(CancellationToken ct = default);
 
     /// <summary>Вернуть в Ready задания, взятые раньше lockedBeforeUtc и не завершённые. Возвращает их число.</summary>
@@ -80,6 +83,15 @@ public class IngestJobRepository : Repository<IngestJob, long>, IIngestJobReposi
     public Task<bool> HasPendingForFileAsync(int cdaFileId, CancellationToken ct = default)
     {
         return Set.AnyAsync(x => x.CdaFileId == cdaFileId && (x.State == JobState.Ready || x.State == JobState.Running), ct);
+    }
+
+    public async Task<bool> LockAndCheckRunningAsync(int cdaFileId, CancellationToken ct)
+    {
+        // TakeNextAsync пропустит заблокированные Ready. Статус файла меняется позже захвата задания.
+        var states = await Db.Database.SqlQuery<int>(
+            $"SELECT state AS \"Value\" FROM ingest_jobs WHERE cda_file_id = {cdaFileId} FOR UPDATE")
+            .ToListAsync(ct);
+        return states.Contains((int)JobState.Running);
     }
 
     public Task<int> ReleaseStaleAsync(DateTime lockedBeforeUtc, CancellationToken ct = default)

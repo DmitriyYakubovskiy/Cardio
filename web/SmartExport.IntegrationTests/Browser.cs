@@ -14,7 +14,7 @@ internal static class Browser
             ["Password"] = password,
         });
 
-    private static async Task<HttpResponseMessage> PostFormAsync(HttpClient client, string page, string endpoint,
+    public static async Task<HttpResponseMessage> PostFormAsync(HttpClient client, string page, string endpoint,
         Dictionary<string, string> fields)
     {
         fields["__RequestVerificationToken"] = await ReadFormTokenAsync(client, page);

@@ -1,16 +1,20 @@
 using System.Net;
 using System.Text;
+using Amazon.S3;
 using Microsoft.EntityFrameworkCore;
 using SmartExport.DataAccess.Entities.Cards;
 using SmartExport.DataAccess.Entities.Results;
 using SmartExport.DataAccess.Enums;
 using SmartExport.DataAccess.Repositories.Results;
+using SmartExport.Services.Ingest;
 using static SmartExport.IntegrationTests.IntegrationApp;
 
 namespace SmartExport.IntegrationTests;
 
 public sealed class WebScenarios(IntegrationApp app) : IClassFixture<IntegrationApp>
 {
+    private const string MyUploads = "/documents?tab=mine";
+
     [Fact]
     public async Task QueueOpensResultsOnlyForTheSelectedCompletedFile()
     {
@@ -397,7 +401,7 @@ public sealed class WebScenarios(IntegrationApp app) : IClassFixture<Integration
     {
         using var client = await SignInAsync(email);
         var name = $"synthetic-{Guid.NewGuid():N}.xml";
-        var content = Encoding.UTF8.GetBytes($"""<ClinicalDocument xmlns="urn:hl7-org:v3"><title>{name}</title></ClinicalDocument>""");
+        var content = SyntheticCda(name);
         var before = await CountUploadsAsync();
         using var response = await Browser.UploadAsync(client, name, content);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
@@ -427,6 +431,132 @@ public sealed class WebScenarios(IntegrationApp app) : IClassFixture<Integration
     [InlineData(ResearcherEmail)]
     public Task XmlWithWrongDocumentTypeDoesNotEnterQueue(string email) =>
         AssertRejectedUploadAsync(email, "wrong.xml", """<Bundle xmlns="http://hl7.org/fhir"/>"""u8.ToArray(), "Это не CDA");
+
+    [Theory]
+    [InlineData(ResearcherEmail, ProcessingStatus.Queued)]
+    [InlineData(AdminEmail, ProcessingStatus.Done)]
+    public async Task OwnerCanDeleteUploadAndSubmitItAgain(string email, ProcessingStatus status)
+    {
+        using var client = await SignInAsync(email);
+        var name = $"delete-{status}.xml";
+        var content = SyntheticCda(name);
+        var file = await UploadAsync(client, name, content);
+        if (status == ProcessingStatus.Done)
+        {
+            await app.WithDatabaseAsync(async db =>
+            {
+                var job = await db.IngestJobs.Include(x => x.CdaFile).SingleAsync(x => x.CdaFileId == file.Id);
+                job.State = JobState.Done;
+                job.CdaFile!.Status = ProcessingStatus.Done;
+                job.CdaFile.IsCurrent = true;
+                db.AnamnesisValues.Add(new AnamnesisValue
+                {
+                    CardId = file.CardId, CdaFileId = file.Id, FeatureCode = "ИМТ", Value = "25", Method = "test",
+                });
+                return await db.SaveChangesAsync();
+            });
+        }
+
+        var page = $"{MyUploads}&search={name}&status={status}";
+        var html = await client.GetStringAsync(page);
+        var form = Assert.Single(Browser.HtmlMatches(html,
+            $@"(<form\b[^>]*action=""/documents/{file.Id}/delete\b[^>]*>.*?</form>)"));
+        Assert.Contains("Удалить загрузку", Browser.HtmlMatches(form, @"<button\b[^>]*>(.*?)</button>"));
+        Assert.Contains("method=\"post\"", form);
+        Assert.Contains("name=\"__RequestVerificationToken\"", form);
+        var action = Assert.Single(Browser.HtmlMatches(form, "action=\"([^\"]+)\""));
+        using var noToken = await client.PostAsync(action, null);
+        Assert.Equal(HttpStatusCode.BadRequest, noToken.StatusCode);
+
+        using var response = await Browser.PostFormAsync(client, page, action, []);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/documents", Browser.RedirectPath(response));
+        var location = response.Headers.Location!.OriginalString;
+        Assert.Contains("tab=mine", location);
+        Assert.Contains($"search={name}", location);
+        Assert.Contains($"status={status}", location);
+        var after = await client.GetStringAsync(location);
+        Assert.Contains("alert-success", after);
+        Assert.DoesNotContain($"/documents/{file.Id}/delete", after);
+        Assert.False(await app.WithDatabaseAsync(db => db.Cards.AnyAsync(x => x.Id == file.CardId)));
+        Assert.False(await app.WithDatabaseAsync(db => db.CdaFiles.AnyAsync(x => x.Id == file.Id)));
+        Assert.False(await app.WithDatabaseAsync(db => db.IngestJobs.AnyAsync(x => x.CdaFileId == file.Id)));
+        Assert.False(await app.WithDatabaseAsync(db => db.AnamnesisValues.AnyAsync(x => x.CdaFileId == file.Id)));
+        var missing = await Assert.ThrowsAsync<CdaStorageException>(() => app.ReadOriginalAsync(file.StoragePath));
+        Assert.Equal(HttpStatusCode.NotFound, Assert.IsAssignableFrom<AmazonS3Exception>(missing.InnerException).StatusCode);
+
+        var replacement = await UploadAsync(client, name, content);
+        Assert.NotEqual(file.Id, replacement.Id);
+        Assert.Equal(ProcessingStatus.Queued, replacement.Status);
+        Assert.True(await app.WithDatabaseAsync(db =>
+            db.IngestJobs.AnyAsync(x => x.CdaFileId == replacement.Id && x.State == JobState.Ready)));
+    }
+
+    [Fact]
+    public async Task DeletingOneUploadPreservesAnotherOwnersCopyAndSharedOriginal()
+    {
+        using var researcher = await SignInAsync();
+        using var admin = await SignInAsync(AdminEmail);
+        var content = SyntheticCda("shared");
+        var first = await UploadAsync(researcher, "shared-first.xml", content);
+        var second = await UploadAsync(admin, "shared-second.xml", content);
+        Assert.Equal(first.StoragePath, second.StoragePath);
+
+        var all = WebUtility.HtmlDecode(await admin.GetStringAsync("/documents?tab=all&search=shared-"));
+        Assert.Contains(first.OriginalName, all);
+        Assert.Contains(second.OriginalName, all);
+        Assert.DoesNotContain("Удалить загрузку", all);
+        using var forbidden = await Browser.PostFormAsync(admin, MyUploads, $"/documents/{first.Id}/delete", []);
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+
+        using var deleted = await Browser.PostFormAsync(researcher, MyUploads, $"/documents/{first.Id}/delete", []);
+        Assert.Equal(HttpStatusCode.Redirect, deleted.StatusCode);
+        Assert.False(await app.WithDatabaseAsync(db => db.CdaFiles.AnyAsync(x => x.Id == first.Id)));
+        Assert.True(await app.WithDatabaseAsync(db => db.IngestJobs.AnyAsync(x => x.CdaFileId == second.Id)));
+        Assert.Contains(second.OriginalName, await admin.GetStringAsync(MyUploads));
+        Assert.Equal(content, await app.ReadOriginalAsync(second.StoragePath));
+    }
+
+    [Fact]
+    public async Task AdminCannotDeleteMisDocumentThroughUploads()
+    {
+        using var admin = await SignInAsync(AdminEmail);
+        var fileId = await app.WithDatabaseAsync(db => db.CdaFiles.Where(x => x.Card!.Source == CdaSource.Mis)
+            .Select(x => x.Id).FirstAsync());
+        using var response = await Browser.PostFormAsync(admin, MyUploads, $"/documents/{fileId}/delete", []);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.True(await app.WithDatabaseAsync(db => db.CdaFiles.AnyAsync(x => x.Id == fileId)));
+    }
+
+    [Fact]
+    public async Task OwnerCannotDeleteUploadOnceWorkerHasClaimedJob()
+    {
+        using var client = await SignInAsync();
+        var file = await UploadAsync(client, "running.xml", SyntheticCda("running"));
+        // Воркер уже забрал задание, но ещё не сменил статус самого файла с Queued на Processing.
+        await app.WithDatabaseAsync(db => db.IngestJobs.Where(x => x.CdaFileId == file.Id)
+            .ExecuteUpdateAsync(update => update.SetProperty(x => x.State, JobState.Running)));
+
+        using var response = await Browser.PostFormAsync(client, MyUploads, $"/documents/{file.Id}/delete", []);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/documents", Browser.RedirectPath(response));
+        Assert.Contains("tab=mine", response.Headers.Location!.OriginalString);
+        var page = await client.GetStringAsync(response.Headers.Location);
+        Assert.Contains("alert-danger", page);
+        Assert.Contains(file.OriginalName, page);
+        Assert.True(await app.WithDatabaseAsync(db =>
+            db.IngestJobs.AnyAsync(x => x.CdaFileId == file.Id && x.State == JobState.Running)));
+    }
+
+    private static byte[] SyntheticCda(string title) =>
+        Encoding.UTF8.GetBytes($"""<ClinicalDocument xmlns="urn:hl7-org:v3"><title>{title}</title></ClinicalDocument>""");
+
+    private async Task<CdaFile> UploadAsync(HttpClient client, string name, byte[] content)
+    {
+        using var response = await Browser.UploadAsync(client, name, content);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        return await app.WithDatabaseAsync(db => db.CdaFiles.SingleAsync(x => x.OriginalName == name));
+    }
 
     private async Task<HttpClient> SignInAsync(string email = ResearcherEmail)
     {

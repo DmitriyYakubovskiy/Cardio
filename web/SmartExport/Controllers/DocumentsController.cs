@@ -80,6 +80,27 @@ public class DocumentsController : Controller
         return RedirectToAction(nameof(Index), new { tab = "mine" });
     }
 
+    [HttpPost("{fileId:int}/delete")]
+    public async Task<IActionResult> Delete([FromRoute] int fileId, [FromQuery] DocumentFilters filters,
+        CancellationToken ct)
+    {
+        var result = await ingest.DeleteUploadAsync(User.ToCurrentUser(), fileId, ct);
+        if (result.ToPageError(this) is { } error)
+        {
+            return error;
+        }
+        if (result.Success)
+        {
+            TempData["Message"] = "Загрузка и результаты обработки удалены.";
+        }
+        else
+        {
+            TempData["Error"] = result.FirstError();
+        }
+        filters.Tab = "mine";
+        return RedirectToAction(nameof(Index), Normalize(filters).RouteValues());
+    }
+
     private async Task<DocumentsPageModel> BuildPageAsync(DocumentFilters filters, CancellationToken ct)
     {
         Normalize(filters);

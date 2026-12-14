@@ -100,6 +100,10 @@
                     }
                     <th scope="col">Получен</th>
                     <th scope="col">Статус</th>
+                    @if (mine)
+                    {
+                        <th scope="col" class="text-end">Действия</th>
+                    }
                 </tr>
                 </thead>
                 <tbody>
@@ -132,6 +136,23 @@
                         }
                         <td class="text-nowrap">@document.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
                         <td><partial name="_StatusBadge" model="document.Status" /></td>
+                        @if (mine)
+                        {
+                            <td class="text-end">
+                                @if (document.Status == ProcessingStatus.Processing)
+                                {
+                                    <span class="small text-muted">Удаление доступно после обработки</span>
+                                }
+                                else
+                                {
+                                    <form asp-action="Delete" asp-all-route-data="@Model.Filters.DocumentRouteValues(document.FileId)"
+                                          method="post" onsubmit="return confirm('Удалить загрузку №@document.FileId и все её результаты? Это действие нельзя отменить.');">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap"
+                                                aria-label="Удалить загрузку №@document.FileId">Удалить загрузку</button>
+                                    </form>
+                                }
+                            </td>
+                        }
                     </tr>
                 }
                 </tbody>

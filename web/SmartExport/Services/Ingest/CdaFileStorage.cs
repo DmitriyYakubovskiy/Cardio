@@ -13,6 +13,7 @@ public interface ICdaFileStorage
 {
     Task<string> SaveAsync(string sha256, byte[] content, CancellationToken ct = default);
     Task<byte[]> ReadAsync(string storagePath, CancellationToken ct = default);
+    Task DeleteAsync(string storagePath, string sha256, CancellationToken ct);
 }
 
 public sealed class CdaStorageException(string message, Exception? inner = null) : IOException(message, inner);
@@ -65,15 +66,7 @@ public partial class CdaFileStorage(IAmazonS3 s3, IOptions<S3Settings> settings)
 
     public async Task<byte[]> ReadAsync(string storagePath, CancellationToken ct = default)
     {
-        if (!storagePath.StartsWith(prefix, StringComparison.Ordinal))
-        {
-            throw new CdaStorageException("Некорректная ссылка на оригинал CDA в S3.");
-        }
-        var key = storagePath[prefix.Length..];
-        if (!ObjectKey().IsMatch(key))
-        {
-            throw new CdaStorageException("Некорректная ссылка на оригинал CDA в S3.");
-        }
+        var key = GetObjectKey(storagePath);
 
         try
         {
@@ -94,6 +87,31 @@ public partial class CdaFileStorage(IAmazonS3 s3, IOptions<S3Settings> settings)
         {
             throw new CdaStorageException("Не удалось прочитать оригинал CDA из S3.", exception);
         }
+    }
+
+    public async Task DeleteAsync(string storagePath, string sha256, CancellationToken ct)
+    {
+        var key = GetObjectKey(storagePath);
+        if (sha256.Length != 64 || key != KeyFor(sha256))
+        {
+            throw new CdaStorageException("Некорректная ссылка на оригинал CDA в S3.");
+        }
+        try
+        {
+            await s3.DeleteObjectAsync(bucket, key, ct);
+        }
+        catch (Exception exception) when (IsServiceFailure(exception, ct))
+        {
+            throw new CdaStorageException("Не удалось удалить CDA из S3.", exception);
+        }
+    }
+
+    private string GetObjectKey(string storagePath)
+    {
+        var key = storagePath.StartsWith(prefix, StringComparison.Ordinal) ? storagePath[prefix.Length..] : "";
+        return ObjectKey().IsMatch(key)
+            ? key
+            : throw new CdaStorageException("Некорректная ссылка на оригинал CDA в S3.");
     }
 
     private async Task<long?> GetLengthAsync(string key, CancellationToken ct)

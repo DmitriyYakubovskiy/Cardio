@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using SmartExport.DataAccess.Contexts;
 using SmartExport.DataAccess.Entities.Cards;
 using SmartExport.DataAccess.Enums;
@@ -14,6 +15,11 @@ public interface ICardRepository : IRepository<Card>
 
     /// <summary>Уже загруженный этим пользователем файл с таким же содержимым.</summary>
     Task<CdaFile?> FindUserUploadAsync(int userId, string sha256, CancellationToken ct = default);
+
+    /// <summary>Сериализует приём и очистку одного оригинала S3 между экземплярами приложения.</summary>
+    Task<IDbContextTransaction> BeginContentTransactionAsync(string sha256, CancellationToken ct);
+    Task<bool> IsOriginalInUseAsync(string sha256, string storagePath, CancellationToken ct);
+    Task<bool> DeleteSingleUploadAsync(int userId, int fileId, CancellationToken ct);
 
     Task<CdaPage> ListDocumentsAsync(int? userId, string? search, ProcessingStatus? status,
         CdaSource? source, int page, CancellationToken ct = default);
@@ -43,6 +49,34 @@ public class CardRepository : Repository<Card>, ICardRepository
     {
         return Db.CdaFiles.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Card!.UploadedById == userId && x.Sha256 == sha256, ct);
+    }
+
+    public async Task<IDbContextTransaction> BeginContentTransactionAsync(string sha256, CancellationToken ct)
+    {
+        var transaction = await Db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await Db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({sha256}, 0))", ct);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    public Task<bool> IsOriginalInUseAsync(string sha256, string storagePath, CancellationToken ct) =>
+        Db.CdaFiles.AnyAsync(f => f.Sha256 == sha256 || f.StoragePath == storagePath, ct);
+
+    public async Task<bool> DeleteSingleUploadAsync(int userId, int fileId, CancellationToken ct)
+    {
+        // Ручная загрузка создаёт отдельную карту. Каскад не должен задеть соседние версии.
+        var deleted = await Set.Where(c => c.Source == CdaSource.Upload && c.UploadedById == userId &&
+                c.Files.Any(f => f.Id == fileId) && !c.Files.Any(f => f.Id != fileId))
+            .ExecuteDeleteAsync(ct);
+        return deleted == 1;
     }
 
     public async Task<CdaPage> ListDocumentsAsync(int? userId, string? search, ProcessingStatus? status,

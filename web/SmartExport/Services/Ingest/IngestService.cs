@@ -19,6 +19,8 @@ public interface IIngestService
     /// <summary>CDA, загруженный пользователем.</summary>
     Task<Result<IngestReceipt>> AcceptUploadAsync(CurrentUser user, string fileName, byte[] content,
                                                   CancellationToken ct = default);
+
+    Task<Result> DeleteUploadAsync(CurrentUser user, int fileId, CancellationToken ct);
 }
 
 public class IngestService : IIngestService
@@ -58,6 +60,7 @@ public class IngestService : IIngestService
         }
 
         var sha256 = CdaFileStorage.ComputeSha256(content);
+        await using var transaction = await cards.BeginContentTransactionAsync(sha256, ct);
         var card = await cards.GetMisCardWithFilesAsync(misCardId, ct);
         if (card is null)
         {
@@ -79,6 +82,7 @@ public class IngestService : IIngestService
         var file = stored.Value!;
         await jobs.AddAsync(NewJob(file, CdaSource.Mis, MisPriority), ct);
         await cards.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         logger.LogInformation("CDA карты МИС {MisCardId} принят: версия {CdaFileId}", misCardId, file.Id);
         return Result<IngestReceipt>.Ok(new IngestReceipt(file.Id, AlreadyReceived: false));
@@ -93,6 +97,7 @@ public class IngestService : IIngestService
             return Result.Invalid(problem, "file");
         }
         var sha256 = CdaFileStorage.ComputeSha256(content);
+        await using var transaction = await cards.BeginContentTransactionAsync(sha256, ct);
         var alreadyUploaded = await cards.FindUserUploadAsync(user.Id, sha256, ct);
         if (alreadyUploaded is not null)
         {
@@ -109,9 +114,51 @@ public class IngestService : IIngestService
         var file = stored.Value!;
         await jobs.AddAsync(NewJob(file, CdaSource.Upload, UploadPriority), ct);
         await cards.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
 
         logger.LogInformation("Пользователь {UserId} загрузил CDA: версия {CdaFileId}", user.Id, file.Id);
         return Result<IngestReceipt>.Ok(new IngestReceipt(file.Id, AlreadyReceived: false));
+    }
+
+    public async Task<Result> DeleteUploadAsync(CurrentUser user, int fileId, CancellationToken ct)
+    {
+        var file = await cards.GetFileWithCardAsync(fileId, ct);
+        if (file?.Card is not { Source: CdaSource.Upload } card || card.UploadedById != user.Id)
+        {
+            return Result.NotFound("Загрузка не найдена.");
+        }
+
+        await using (var transaction = await cards.BeginContentTransactionAsync(file.Sha256, ct))
+        {
+            if (file.Status == ProcessingStatus.Processing || await jobs.LockAndCheckRunningAsync(file.Id, ct))
+            {
+                return Result.Conflict("Документ обрабатывается. Дождитесь окончания обработки и повторите удаление.");
+            }
+            if (!await cards.DeleteSingleUploadAsync(user.Id, file.Id, ct))
+            {
+                return Result.Conflict("Не удалось удалить загрузку. Обновите список и проверьте версии документа.");
+            }
+            await transaction.CommitAsync(ct);
+        }
+
+        // Сначала фиксируем удаление из БД. Новая загрузка могла занять тот же ключ между транзакциями.
+        await using var cleanup = await cards.BeginContentTransactionAsync(file.Sha256, CancellationToken.None);
+        if (!await cards.IsOriginalInUseAsync(file.Sha256, file.StoragePath, CancellationToken.None))
+        {
+            try
+            {
+                await storage.DeleteAsync(file.StoragePath, file.Sha256, CancellationToken.None);
+            }
+            catch (CdaStorageException exception)
+            {
+                logger.LogWarning("Загрузка {FileId} удалена из БД, очистка S3 не удалась ({ErrorType})",
+                    fileId, exception.InnerException?.GetType().Name ?? exception.GetType().Name);
+                return Result.Fail(ErrorKind.Unavailable, "Загрузка и результаты удалены из базы. Не удалось удалить оригинал из S3.");
+            }
+        }
+        await cleanup.CommitAsync(CancellationToken.None);
+        logger.LogInformation("Пользователь {UserId} удалил загрузку {FileId}", user.Id, fileId);
+        return Result.Ok();
     }
 
     private string? CheckContent(byte[] content)
