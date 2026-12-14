@@ -55,3 +55,20 @@ class CdaEncounterTests(unittest.TestCase):
         visit_hypertension = next(item["value"] for item in result["encounters"][0]["anamnesis"]
                                   if item["feature"] == "АГ_анамнез")
         self.assertEqual((total_hypertension, visit_hypertension), ("0", "1"))
+
+    def test_ulcer_in_remission_is_separate_from_preceding_denial(self):
+        result = self.run_document(
+            section("Осмотр кардиолога",
+                    "<paragraph>Анамнез: Гепатит отрицает, курить перестал. , "
+                    "язвенная болезнь желудка, ремиссия.</paragraph>",
+                    "202612050900",
+                    section("Диагноз", "<paragraph>(K25.7) Язвенная болезнь желудка, ремиссия.</paragraph>")),
+            section("Осмотр кардиолога", "<paragraph>Анамнез: Язвенную болезнь желудка отрицает.</paragraph>",
+                    "202612051100"),
+        )
+        first, second = result["encounters"]
+        ulcer = next(item for item in first["anamnesis"] if item["feature"] == "язва")
+        denied_ulcer = next(item for item in second["anamnesis"] if item["feature"] == "язва")
+
+        self.assertEqual((ulcer["value"], ulcer["method"], ulcer["conflict"]), ("1", "rule", None))
+        self.assertEqual(denied_ulcer["value"], "0")

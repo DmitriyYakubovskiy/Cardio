@@ -86,6 +86,7 @@ def _first_boundary_after(boundaries, position):
 # Точка — конец предложения, только если дальше пробел и заглавная буква или цифра:
 # «мм.рт.ст. отрицает» — одно предложение.
 SENTENCE_END = re.compile(r'\n|[.!?;](?=\s+[А-ЯЁA-Z0-9«"(])')
+STRAY_COMMA_AFTER_PERIOD = re.compile(r'\.[^\S\r\n]*,(?=[^\S\r\n]*[А-Яа-яЁёA-Za-z])')
 STARTS_LOWERCASE = re.compile(r'\s*[а-яё]')
 WORD = re.compile(r'\w+')
 
@@ -98,6 +99,18 @@ def split_sentences(text, start=0, end=None):
       - кусок из 1–2 слов («ИБС.») приклеивается к следующему: «ИБС. ИМ, ОНМК отрицает»."""
     if end is None:
         end = len(text)
+
+    # «. ,» разделяет фразы даже перед строчной буквой. Внутри каждой части
+    # сохраняем обычные правила склейки сокращений и переносов.
+    result = []
+    for boundary in STRAY_COMMA_AFTER_PERIOD.finditer(text, start, end):
+        result.extend(_split_sentences(text, start, boundary.start() + 1))
+        start = boundary.end()
+    result.extend(_split_sentences(text, start, end))
+    return result
+
+
+def _split_sentences(text, start, end):
     chunk = text[start:end]
 
     pieces = []
